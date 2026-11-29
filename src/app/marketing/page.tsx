@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Megaphone,
   Tag,
@@ -21,6 +21,8 @@ import {
   Ban,
   Camera,
   Share2,
+  MessageCircle,
+  Send,
 } from 'lucide-react';
 
 interface KeywordItem {
@@ -234,8 +236,84 @@ Chega de fios enrolados na mesa, na cozinha ou na mochila! Conheça o kit HelpUS
   },
 ];
 
+const WHATSAPP_CAMPAIGNS = [
+  {
+    id: 'wa-books-free',
+    label: '📚 Livros na Amazon (Página Oficial do Autor)',
+    text: `📚✨ CONHEÇA TODOS OS MEUS LIVROS NA AMAZON (COM LIVRO GRÁTIS POR 48H!)
+
+Já está disponível na minha Página Oficial de Autor na Amazon toda a coleção de livros publicados em Português, Inglês e Espanhol — incluindo a série de romance e mistério *As Crônicas de Liltwater* (Livros 1 e 2)!
+
+🎁 DESTAQUE DE PROMOÇÃO GRATUITA (30/11 a 01/12):
+A edição em Espanhol do Livro 2 (*El Registro de las Mareas Olvidadas*) estará 100% GRATUITA no Kindle por 48 horas!
+
+👉 Acesse agora a minha Página de Autor e confira todos os títulos:
+https://www.amazon.com/author/wagnermedeiros
+
+✍️ Wagner Medeiros dos Santos`,
+  },
+  {
+    id: 'wa-supplements-br',
+    label: '🇧🇷 Suplementos Nativos do Brasil (5% Pix + Compre 2+)',
+    text: `🌿💚 SUPLEMENTOS NATIVOS DO BRASIL NA AMAZON!
+
+Conheça a nossa linha completa de suplementos (Magnésio L-Treonato, NAC, Coenzima Q10, Complexo 6 Magnésios, Colágeno + Vitamina C e Resveratrol):
+✅ 5% de desconto automático À Vista no Pix!
+✅ Compre 2 ou mais e ganhe 5% de desconto!
+
+👉 Confira diretamente na Amazon Brasil!`,
+  },
+  {
+    id: 'wa-cable-ties-us',
+    label: '🇺🇸 Cabos de Silicone EUA (Cupom $1.00 OFF)',
+    text: `🔌✨ Organize seus cabos sem bagunça! HelpUS Reusable Silicone Cable Ties (Kit 20 unidades) disponível na Amazon US com Cupom de US$ 1.00 OFF ativo: https://www.amazon.com/dp/B0HLTXWCV7`,
+  },
+];
+
 export default function MarketingPage() {
-  const [activeTab, setActiveTab] = useState<'ppc' | 'coupon' | 'photos' | 'simulator' | 'instagram'>('ppc');
+  const [activeTab, setActiveTab] = useState<'ppc' | 'coupon' | 'photos' | 'simulator' | 'instagram' | 'whatsapp'>('ppc');
+  const [waStatus, setWaStatus] = useState<{ configured: boolean; phoneNumberIdPreview?: string | null } | null>(null);
+  const [waRecipients, setWaRecipients] = useState<string>('');
+  const [waMode, setWaMode] = useState<'template_hello_world' | 'text'>('template_hello_world');
+  const [waMessage, setWaMessage] = useState<string>(WHATSAPP_CAMPAIGNS[0].text);
+  const [waSending, setWaSending] = useState<boolean>(false);
+  const [waLogs, setWaLogs] = useState<Array<{ to: string; ok: boolean; messageId?: string; error?: string }>>([]);
+  const [waError, setWaError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/whatsapp/send')
+      .then((r) => r.json())
+      .then((data) => setWaStatus(data))
+      .catch(() => setWaStatus({ configured: false }));
+  }, []);
+
+  const handleSendWhatsApp = async () => {
+    setWaSending(true);
+    setWaError(null);
+    setWaLogs([]);
+    const numbers = waRecipients
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: numbers, mode: waMode, message: waMessage }),
+      });
+      const data = await res.json();
+      if (!res.ok && data?.detail) {
+        setWaError(data.detail);
+      }
+      if (Array.isArray(data?.results)) {
+        setWaLogs(data.results);
+      }
+    } catch (err) {
+      setWaError(err instanceof Error ? err.message : 'Erro ao conectar com /api/whatsapp/send');
+    } finally {
+      setWaSending(false);
+    }
+  };
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({
     step1: false,
@@ -480,6 +558,18 @@ export default function MarketingPage() {
         >
           <Camera className="w-4 h-4" />
           <span>5. Instagram (@wagnerm3d — Posts Prontos)</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('whatsapp')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+            activeTab === 'whatsapp'
+              ? 'bg-green-500 text-slate-950 shadow-md shadow-green-500/20'
+              : 'bg-slate-900 text-green-300 hover:bg-slate-800 border border-green-500/30'
+          }`}
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>6. WhatsApp Oficial (Disparos)</span>
         </button>
       </div>
 
@@ -1156,6 +1246,154 @@ export default function MarketingPage() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: WHATSAPP OFICIAL (META CLOUD API) */}
+      {activeTab === 'whatsapp' && (
+        <div className="space-y-6">
+          <div className="bg-gradient-to-r from-green-950/40 via-slate-900 to-slate-900 border border-green-500/30 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-green-500/20 text-green-300 border border-green-500/30">
+                  META WHATSAPP BUSINESS CLOUD API v21.0
+                </span>
+                {waStatus?.configured ? (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    CONECTADO (ID: {waStatus.phoneNumberIdPreview})
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    AGUARDANDO CHAVES DA META NA VERCEL
+                  </span>
+                )}
+              </div>
+              <h2 className="text-xl font-bold text-white mt-2 flex items-center gap-2">
+                <MessageCircle className="w-5 h-5 text-green-400" />
+                Central de Disparos WhatsApp Oficial
+              </h2>
+              <p className="text-xs text-slate-300 mt-1">
+                Envie divulgações de livros, suplementos e produtos diretamente pelo servidor seguro (<code>/api/whatsapp/send</code>) conectado à API Oficial da Meta.
+              </p>
+            </div>
+            <a
+              href="https://developers.facebook.com/apps/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-green-300 border border-green-500/30 transition shrink-0"
+            >
+              <span>Meta for Developers</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-white">1. Mensagem da Campanha</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {WHATSAPP_CAMPAIGNS.map((camp) => (
+                    <button
+                      key={camp.id}
+                      onClick={() => {
+                        setWaMessage(camp.text);
+                        setWaMode('text');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+                    >
+                      {camp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-3 text-xs pt-1">
+                <label className="flex items-center gap-2 cursor-pointer bg-slate-950 border border-slate-800 px-3 py-2 rounded-xl">
+                  <input
+                    type="radio"
+                    name="waMode"
+                    checked={waMode === 'template_hello_world'}
+                    onChange={() => setWaMode('template_hello_world')}
+                    className="accent-green-500"
+                  />
+                  <span className="text-slate-200 font-semibold">
+                    Teste Sandbox (Template <code>hello_world</code> Meta)
+                  </span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer bg-slate-950 border border-slate-800 px-3 py-2 rounded-xl">
+                  <input
+                    type="radio"
+                    name="waMode"
+                    checked={waMode === 'text'}
+                    onChange={() => setWaMode('text')}
+                    className="accent-green-500"
+                  />
+                  <span className="text-slate-200 font-semibold">
+                    Texto Personalizado (Janela 24h / Produção)
+                  </span>
+                </label>
+              </div>
+
+              <textarea
+                rows={9}
+                value={waMessage}
+                onChange={(e) => setWaMessage(e.target.value)}
+                disabled={waMode === 'template_hello_world'}
+                placeholder="Digite a mensagem para os clientes..."
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3.5 text-xs text-slate-200 focus:outline-none focus:border-green-500 disabled:opacity-50"
+              />
+            </div>
+
+            <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 flex flex-col justify-between">
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-base font-bold text-white">2. Números de Destino (com DDI + DDD)</h3>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Um número por linha ou separados por vírgula (máx. 50 por lote). Ex: <code>5583999999999</code>
+                  </p>
+                </div>
+
+                <textarea
+                  rows={5}
+                  value={waRecipients}
+                  onChange={(e) => setWaRecipients(e.target.value)}
+                  placeholder={'5583999999999\n5511988888888'}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs font-mono text-emerald-300 focus:outline-none focus:border-green-500"
+                />
+
+                {waError && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{waError}</span>
+                  </div>
+                )}
+
+                {waLogs.length > 0 && (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono">
+                    {waLogs.map((log, i) => (
+                      <div key={i} className="flex items-center justify-between gap-2">
+                        <span className="text-slate-300">{log.to}</span>
+                        {log.ok ? (
+                          <span className="text-emerald-400">Enviado ✅ ({log.messageId?.slice(0, 12)}...)</span>
+                        ) : (
+                          <span className="text-rose-400">Erro: {log.error}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={handleSendWhatsApp}
+                disabled={waSending || !waRecipients.trim()}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold bg-green-500 hover:bg-green-400 disabled:opacity-50 text-slate-950 transition shadow-lg shadow-green-500/20"
+              >
+                <Send className="w-4 h-4" />
+                <span>{waSending ? 'Enviando via Meta Cloud API...' : 'Enviar Mensagem via WhatsApp Oficial'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
